@@ -3,6 +3,11 @@
 cmake_minimum_required(VERSION 3.28)
 project(TrickyStoreOSS)
 
+# libcxx 30 registers C++23 and C++26 module targets when the compiler advertises
+# those features. Android's bundled Ninja 1.10.2 cannot scan modules, so keep the
+# feature names out of the prefab probe. The targets still compile with -std=c++23
+# through CMAKE_CXX_FLAGS.
+list(REMOVE_ITEM CMAKE_CXX_COMPILE_FEATURES cxx_std_23 cxx_std_26)
 find_package(cxx REQUIRED CONFIG)
 link_libraries(cxx::cxx)
 
