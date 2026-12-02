@@ -17,7 +17,7 @@
 #ifndef ANDROID_STRING16_H
 #define ANDROID_STRING16_H
 
-#include <iostream>
+#include <ostream>
 #include <string>
 #include <string_view>
 

@@ -4,6 +4,7 @@
 #include "maps.hpp"
 
 #include <cctype>
+#include <cstdlib>
 #include <cstdio>
 #include <inttypes.h>
 #include <sys/mman.h>
