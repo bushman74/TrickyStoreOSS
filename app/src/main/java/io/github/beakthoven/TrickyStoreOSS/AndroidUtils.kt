@@ -41,6 +41,9 @@ object AndroidUtils {
 
     private fun resolveBootKey(): ByteArray =
         getBootKeyFromProp()?.also { Logger.d("Using boot key from ro.boot.vbmeta.public_key_digest") }
+            ?: AvbUtils.read()?.publicKeyDigest?.also {
+                Logger.d("Using boot key from the vbmeta partition")
+            }
             ?: CachedAttestData?.verifiedBootKey?.takeIfNonZero()?.also {
                 Logger.d("Using boot key from cached TEE attestation")
             }
@@ -97,6 +100,7 @@ object AndroidUtils {
         val hash =
             getBootHashFromAttestation()?.also { Logger.d("Using boot hash from attestation") }
                 ?: getBootHashFromBootConfig()?.also { Logger.d("Using boot hash from bootconfig") }
+                ?: AvbUtils.read()?.vbmetaDigest?.also { Logger.d("Using boot hash from the vbmeta partition") }
         bootHash = hash
         if (hash == null) {
             Logger.w("No verified boot hash available; leaving ro.boot.vbmeta.digest untouched")

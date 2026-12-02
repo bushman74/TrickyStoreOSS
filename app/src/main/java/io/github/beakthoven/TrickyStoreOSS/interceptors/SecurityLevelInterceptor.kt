@@ -6,6 +6,7 @@
 package io.github.beakthoven.TrickyStoreOSS.interceptors
 
 import android.hardware.security.keymint.Algorithm
+import android.hardware.security.keymint.EcCurve
 import android.hardware.security.keymint.KeyParameter
 import android.hardware.security.keymint.KeyParameterValue
 import android.hardware.security.keymint.KeyPurpose
@@ -405,8 +406,18 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                         "Caller lacks READ_PRIVILEGED_PHONE_STATE",
                     )
                 }
+                val forceForge = hasSoftwareTarget
                 if (attestationKeyDescriptor != null) {
-                    val designated = resolveAuthorizedKey(callingUid, attestationKeyDescriptor, AccessAction.USE)
+                    var designated = resolveAuthorizedKey(callingUid, attestationKeyDescriptor, AccessAction.USE)
+                    if (designated?.info == null && forceForge) {
+                        // The app can keep a designated attestation key that the real keystore created
+                        // before this package was switched to GENERATE. TSO cannot sign with that
+                        // TEE-backed key, so create a software attestation key under the same alias
+                        // and use it for the leaf. Without this, the request would be skipped to the
+                        // real TEE and the app would see the device's unlocked RootOfTrust.
+                        ensureGeneratedAttestationKey(callingUid, attestationKeyDescriptor)
+                        designated = resolveAuthorizedKey(callingUid, attestationKeyDescriptor, AccessAction.USE)
+                    }
                     if (designated?.info == null) {
                         return if (PkgConfig.needHack(callingUid)) forwardKeygen(keyDescriptor.alias, startNanos) else Skip
                     }
@@ -415,7 +426,6 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
                         return errorReply(KeymasterDefs.KM_ERROR_INVALID_ARGUMENT, "Designated key is not an ATTEST_KEY")
                     }
                 }
-                val forceForge = hasSoftwareTarget
                 when {
                     forceForge -> {
                         val isSymmetric = kgp.algorithm == Algorithm.AES || kgp.algorithm == Algorithm.HMAC
@@ -596,6 +606,42 @@ class SecurityLevelInterceptor(private val original: IKeystoreSecurityLevel, pri
             raw.onFailure { Logger.e("parse importKey request", it) }
         }
         return Skip
+    }
+
+    /**
+     * Creates and persists a software attestation key for a GENERATE-targeted package when the
+     * designated key exists only in the real keystore. The returned entry is stored in [keys], so
+     * the leaf generator and a later getKeyEntry call see the same key pair and certificate chain.
+     */
+    private fun ensureGeneratedAttestationKey(uid: Int, descriptor: KeyDescriptor): Info? {
+        val alias = descriptor.alias ?: return null
+        if (descriptor.domain != Domain.APP) return null
+        val params =
+            CertificateGen.KeyGenParameters(
+                keySize = 256,
+                algorithm = Algorithm.EC,
+                ecCurve = EcCurve.P_256,
+                purpose = mutableListOf(KeyPurpose.ATTEST_KEY),
+                digest = mutableListOf(KeymasterDefs.KM_DIGEST_SHA_2_256),
+                noAuthRequired = true,
+                origin = 0,
+                createdAtMs = System.currentTimeMillis(),
+            )
+        val pair =
+            CertificateGen.generateKeyPair(uid, descriptor, null, params, level)
+                ?: run {
+                    Logger.e("Failed to create software attestation key uid=$uid alias=$alias")
+                    return null
+                }
+        val keyDescriptor =
+            KeyDescriptor().apply {
+                domain = Domain.APP
+                nspace = -1L
+                this.alias = alias
+            }
+        storeGeneratedKey(uid, keyDescriptor, params, pair.first, null, pair.second, true, System.nanoTime())
+        Logger.i("Created software attestation key uid=$uid alias=$alias")
+        return keys[Key(uid, alias)]
     }
 
     private fun storeGeneratedKey(
