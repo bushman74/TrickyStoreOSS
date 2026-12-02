@@ -52,6 +52,7 @@ android {
                 arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
                 arguments += "-DANDROID_ALLOW_UNDEFINED_SYMBOLS=ON"
                 arguments += "-DCMAKE_CXX_STANDARD=23"
+                arguments += "-DCMAKE_CXX_SCAN_FOR_MODULES=OFF"
                 arguments += "-DCMAKE_C_STANDARD=23"
                 arguments += "-DCMAKE_INTERPROCEDURAL_OPTIMIZATION=ON"
 
